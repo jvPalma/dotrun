@@ -84,6 +84,12 @@ main() {
   ln -sf "$SCRIPT_DIR/core/shared/dotrun/.dr_config_loader" "$TOOL_DIR/.dr_config_loader"
   success "Config loader updated: $TOOL_DIR/.dr_config_loader"
 
+  # Symlink .drrc.nu for development
+  if [[ -f "$SCRIPT_DIR/core/home/.drrc.nu" ]]; then
+    ln -sf "$SCRIPT_DIR/core/home/.drrc.nu" "$HOME/.drrc.nu"
+    success ".drrc.nu symlinked for development"
+  fi
+
   # Step 3: Copy core directory
   info "Step 3/7: Updating core files..."
 
@@ -149,9 +155,10 @@ main() {
   mkdir -p "$TOOL_DIR/shell/bash"
   mkdir -p "$TOOL_DIR/shell/zsh"
   mkdir -p "$TOOL_DIR/shell/fish"
+  mkdir -p "$TOOL_DIR/shell/nu"
 
   # Clean stale symlinks in shell directories (from removed source files)
-  for dir in "$TOOL_DIR/shell/bash" "$TOOL_DIR/shell/zsh" "$TOOL_DIR/shell/fish"; do
+  for dir in "$TOOL_DIR/shell/bash" "$TOOL_DIR/shell/zsh" "$TOOL_DIR/shell/fish" "$TOOL_DIR/shell/nu"; do
     find "$dir" -maxdepth 1 -type l ! -exec test -e {} \; -delete 2>/dev/null
   done
 
@@ -192,6 +199,18 @@ main() {
       ln -sf "$file" "$TOOL_DIR/shell/fish/$filename"
     done
     success "Fish integration files updated ($(find "$SCRIPT_DIR/core/shared/dotrun/shell/fish" -maxdepth 1 -type f | wc -l) files)"
+  fi
+
+  # Symlink nu files
+  if [[ -d "$SCRIPT_DIR/core/shared/dotrun/shell/nu" ]]; then
+    for file in "$SCRIPT_DIR/core/shared/dotrun/shell/nu"/*; do
+      [[ -f "$file" ]] || continue
+      filename=$(basename "$file")
+      # Skip test files
+      [[ "$filename" == *.bats ]] && continue
+      ln -sf "$file" "$TOOL_DIR/shell/nu/$filename"
+    done
+    success "Nushell integration files updated ($(find "$SCRIPT_DIR/core/shared/dotrun/shell/nu" -maxdepth 1 -type f -not -name '*.bats' | wc -l) files)"
   fi
 
   # Step 7: Create/update symlink
