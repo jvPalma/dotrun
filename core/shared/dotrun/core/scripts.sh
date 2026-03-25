@@ -50,23 +50,49 @@ list_scripts() {
 }
 
 # Create script skeleton
+# Determines file extension from name (.nu or .sh) or caller shell
 create_script_skeleton() {
   local name="$1"
-  local file="$USER_COLLECTION_SCRIPTS/$name.sh"
+  local ext file template
+
+  # Determine extension and template
+  case "$name" in
+    *.nu)
+      ext=".nu"
+      template="$TEMPLATE_NEW_SCRIPT_NU"
+      name="${name%.nu}"
+      ;;
+    *.sh)
+      ext=".sh"
+      template="$TEMPLATE_NEW_SCRIPT"
+      name="${name%.sh}"
+      ;;
+    *)
+      local caller_shell
+      caller_shell="$(_detect_caller_shell)"
+      if [[ "$caller_shell" == "nu" ]]; then
+        ext=".nu"
+        template="$TEMPLATE_NEW_SCRIPT_NU"
+      else
+        ext=".sh"
+        template="$TEMPLATE_NEW_SCRIPT"
+      fi
+      ;;
+  esac
+
+  file="$USER_COLLECTION_SCRIPTS/${name}${ext}"
   mkdir -p "$(dirname "$file")"
 
-  # Create script file from template
-  local script_basename="$(basename "$name")"
+  local script_basename
+  script_basename="$(basename "$name")"
 
-  # Check if template file exists
-  if [[ ! -f "$TEMPLATE_NEW_SCRIPT" ]]; then
-    echo "Error: Template file not found at $TEMPLATE_NEW_SCRIPT" >&2
+  if [[ ! -f "$template" ]]; then
+    echo "Error: Template file not found at $template" >&2
     echo "Please run the installer to set up DotRun properly." >&2
     return 1
   fi
 
-  # Copy template and replace placeholder
-  sed "s/{{SCRIPT_NAME}}/$script_basename/g" "$TEMPLATE_NEW_SCRIPT" > "$file"
+  sed "s/{{SCRIPT_NAME}}/$script_basename/g" "$template" > "$file"
   chmod +x "$file"
 }
 
@@ -159,9 +185,19 @@ add_script() {
   validate_script_name "$name" || exit 1
   scripts_check_prerequisites
 
-  local file="$USER_COLLECTION_SCRIPTS/$name.sh"
+  local ext
+  case "$name" in
+    *.nu) ext=".nu"; name="${name%.nu}" ;;
+    *.sh) ext=".sh"; name="${name%.sh}" ;;
+    *)
+      local caller_shell
+      caller_shell="$(_detect_caller_shell)"
+      if [[ "$caller_shell" == "nu" ]]; then ext=".nu"; else ext=".sh"; fi
+      ;;
+  esac
+  local file="$USER_COLLECTION_SCRIPTS/${name}${ext}"
   if [[ ! -f "$file" ]]; then
-    create_script_skeleton "$name"
+    create_script_skeleton "${name}${ext}"
     echo "Created new script: $file"
   fi
 
@@ -172,7 +208,7 @@ add_script() {
   fi
 
   "$EDITOR" "$file"
-  [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
+  [[ "$file" == *.sh ]] && [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
 }
 
 edit_script() {
@@ -186,7 +222,7 @@ edit_script() {
     fi
 
     "$EDITOR" "$file"
-    [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
+    [[ "$file" == *.sh ]] && [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
   else
     echo "Error: Script '$1' not found" >&2
     echo "Use 'dr -l' to list available scripts" >&2
@@ -206,11 +242,21 @@ set_script() {
     exit 1
   fi
 
-  local file="$USER_COLLECTION_SCRIPTS/$name.sh"
+  local ext
+  case "$name" in
+    *.nu) ext=".nu"; name="${name%.nu}" ;;
+    *.sh) ext=".sh"; name="${name%.sh}" ;;
+    *)
+      local caller_shell
+      caller_shell="$(_detect_caller_shell)"
+      if [[ "$caller_shell" == "nu" ]]; then ext=".nu"; else ext=".sh"; fi
+      ;;
+  esac
+  local file="$USER_COLLECTION_SCRIPTS/${name}${ext}"
 
   # If file doesn't exist, create skeleton
   if [[ ! -f "$file" ]]; then
-    create_script_skeleton "$name"
+    create_script_skeleton "${name}${ext}"
     echo "Created new script: $file"
   else
     echo "Opening existing script: $file"
@@ -218,7 +264,7 @@ set_script() {
 
   # Open in editor (works for both new and existing)
   "$EDITOR" "$file"
-  [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
+  [[ "$file" == *.sh ]] && [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
 }
 
 show_script_help() {
