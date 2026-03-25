@@ -141,6 +141,15 @@ _load_upgrade_module() {
 case "${1:-}" in
 -r|reload)
   # Feature-agnostic reload command
+  local caller_shell
+  caller_shell="$(_detect_caller_shell)"
+  if [[ "$caller_shell" == "nu" ]]; then
+    echo "Nushell does not support reload from a child process."
+    echo "Run this in your Nushell session:"
+    echo "  source ~/.drrc.nu"
+    exit 0
+  fi
+
   drrc="$HOME/.drrc"
 
   if [[ ! -f "$drrc" ]]; then
