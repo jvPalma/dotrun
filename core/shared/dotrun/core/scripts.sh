@@ -308,11 +308,21 @@ move_script() {
 
   # Get relative paths
   local source_rel="${source_file#"$USER_COLLECTION_SCRIPTS"/}"
-  local source_name="$(basename "$source_rel" .sh)"
+  # Detect source extension to preserve it on move
+  local source_ext=".sh"
+  case "$source_file" in
+    *.nu) source_ext=".nu" ;;
+  esac
+  local source_name="$(basename "$source_rel" "$source_ext")"
   local source_dir="$(dirname "$source_rel")"
 
-  # Construct destination paths
-  local dest_file="$USER_COLLECTION_SCRIPTS/$destination.sh"
+  # Construct destination paths (preserve source extension)
+  local dest_ext="$source_ext"
+  case "$destination" in
+    *.nu) dest_ext=".nu"; destination="${destination%.nu}" ;;
+    *.sh) dest_ext=".sh"; destination="${destination%.sh}" ;;
+  esac
+  local dest_file="$USER_COLLECTION_SCRIPTS/${destination}${dest_ext}"
   local dest_name="$(basename "$destination")"
   local dest_dir="$(dirname "$destination")"
 

@@ -71,10 +71,22 @@ list_feature_files_tree() {
   declare -A tree_dirs=()
   declare -A tree_files=()
 
+  # For scripts, find both .sh and .nu files; for other features, use single extension
+  local find_cmd
+  if [[ "$feature" == "scripts" ]]; then
+    find_cmd=(find "$start_dir" -name '.*' -prune -o -type f \( -name "*.sh" -o -name "*.nu" \) -print0)
+  else
+    find_cmd=(find "$start_dir" -name '.*' -prune -o -type f -name "*${file_ext}" -print0)
+  fi
+
   while IFS= read -r -d '' file; do
     local rel_path="${file#"$base_dir"/}"
     local file_name
-    file_name="$(basename "$rel_path" "$file_ext")"
+    # Strip extension: for scripts handle both .sh and .nu
+    case "$file" in
+      *.nu) file_name="$(basename "$rel_path" .nu)" ;;
+      *)    file_name="$(basename "$rel_path" "$file_ext")" ;;
+    esac
     local dir_path
     dir_path="$(dirname "$rel_path")"
 
@@ -94,7 +106,7 @@ list_feature_files_tree() {
       parent="$(dirname "$parent")"
       tree_dirs["$parent"]=1
     done
-  done < <(find "$start_dir" -name '.*' -prune -o -type f -name "*${file_ext}" -print0)
+  done < <("${find_cmd[@]}")
 
   # Check if no files found
   if [[ ${#tree_files[@]} -eq 0 ]]; then
