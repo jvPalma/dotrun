@@ -5,6 +5,11 @@
 
 set -euo pipefail
 
+# Fallback if _detect_caller_shell not defined (e.g., sourced outside dr)
+if [[ $(type -t _detect_caller_shell) != "function" ]]; then
+  _detect_caller_shell() { echo "bash"; }
+fi
+
 # Input validation
 validate_script_name() {
   local name="$1"
@@ -69,44 +74,84 @@ create_script_skeleton() {
 find_script_file() {
   local query="$1"
 
-  # 1) explicit sub-folder path?
-  if [[ "$query" == */* ]]; then
-    local exact="$USER_COLLECTION_SCRIPTS/$query.sh"
+  # Determine extension handling
+  local has_explicit_ext=false
+  local ext=""
+  case "$query" in
+    *.sh) has_explicit_ext=true; ext=".sh" ;;
+    *.nu) has_explicit_ext=true; ext=".nu" ;;
+  esac
+
+  # 1) explicit extension — find exactly that file
+  if [[ "$has_explicit_ext" == true ]]; then
+    local exact="$USER_COLLECTION_SCRIPTS/$query"
     if [[ -f "$exact" ]]; then
-      # Check if file is executable
-      if [[ ! -x "$exact" ]]; then
-        echo "Error: Script '$exact' is not executable" >&2
-        return 1
-      fi
-      # Check for circular symlinks
-      if [[ -L "$exact" ]] && ! readlink -e "$exact" >/dev/null 2>&1; then
-        echo "Error: Script '$exact' is a broken symlink" >&2
-        return 1
-      fi
-      echo "$exact"
+      _validate_script_file "$exact" && echo "$exact"
+      return
+    fi
+    # fallback: search by basename with explicit extension
+    local base
+    base="$(basename "$query")"
+    local found_file
+    found_file=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "$base" -print 2>/dev/null | head -n 1)
+    if [[ -n "$found_file" ]]; then
+      _validate_script_file "$found_file" && echo "$found_file"
+    fi
+    return
+  fi
+
+  # 2) No explicit extension — shell-aware preference ordering
+  local caller_shell
+  caller_shell="$(_detect_caller_shell)"
+  local primary_ext secondary_ext
+  if [[ "$caller_shell" == "nu" ]]; then
+    primary_ext=".nu"
+    secondary_ext=".sh"
+  else
+    primary_ext=".sh"
+    secondary_ext=".nu"
+  fi
+
+  # Try explicit path first (subfolder queries like "work/deploy")
+  if [[ "$query" == */* ]]; then
+    local primary="$USER_COLLECTION_SCRIPTS/${query}${primary_ext}"
+    local secondary="$USER_COLLECTION_SCRIPTS/${query}${secondary_ext}"
+    if [[ -f "$primary" ]]; then
+      _validate_script_file "$primary" && echo "$primary"
+      return
+    elif [[ -f "$secondary" ]]; then
+      _validate_script_file "$secondary" && echo "$secondary"
       return
     fi
   fi
 
-  # 2) fallback: search anywhere for basename
+  # Fallback: search by basename
   local base
-  base="$(basename "$query").sh"
-  local found_file
-  found_file=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "$base" -print 2>/dev/null | head -n 1)
-
-  if [[ -n "$found_file" ]]; then
-    # Check if file is executable
-    if [[ ! -x "$found_file" ]]; then
-      echo "Error: Script '$found_file' is not executable" >&2
-      return 1
-    fi
-    # Check for circular symlinks
-    if [[ -L "$found_file" ]] && ! readlink -e "$found_file" >/dev/null 2>&1; then
-      echo "Error: Script '$found_file' is a broken symlink" >&2
-      return 1
-    fi
-    echo "$found_file"
+  base="$(basename "$query")"
+  local found_primary found_secondary
+  found_primary=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "${base}${primary_ext}" -print 2>/dev/null | head -n 1)
+  if [[ -n "$found_primary" ]]; then
+    _validate_script_file "$found_primary" && echo "$found_primary"
+    return
   fi
+  found_secondary=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "${base}${secondary_ext}" -print 2>/dev/null | head -n 1)
+  if [[ -n "$found_secondary" ]]; then
+    _validate_script_file "$found_secondary" && echo "$found_secondary"
+  fi
+}
+
+# Validate a script file is executable and not a broken symlink
+_validate_script_file() {
+  local file="$1"
+  if [[ ! -x "$file" ]]; then
+    echo "Error: Script '$file' is not executable" >&2
+    return 1
+  fi
+  if [[ -L "$file" ]] && ! readlink -e "$file" >/dev/null 2>&1; then
+    echo "Error: Script '$file' is a broken symlink" >&2
+    return 1
+  fi
+  return 0
 }
 
 add_script() {
@@ -362,5 +407,18 @@ run_script() {
   export DR_CONFIG="$USER_COLLECTION_PATH"
   export DR_LOAD_HELPERS="${HOME}/.local/share/dotrun/helpers/loadHelpers.sh"
 
-  "$file" "$@"
+  # Select interpreter based on file extension
+  case "$file" in
+    *.nu)
+      if ! command -v nu >/dev/null 2>&1; then
+        echo "Error: Nushell (nu) is not installed. Cannot run '$name'" >&2
+        echo "Install Nushell: https://www.nushell.sh/book/installation.html" >&2
+        exit 1
+      fi
+      nu "$file" "$@"
+      ;;
+    *)
+      "$file" "$@"
+      ;;
+  esac
 }
