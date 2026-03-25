@@ -17,8 +17,8 @@ validate_script_name() {
     echo "Error: Script name cannot be empty" >&2
     return 1
   fi
-  if [[ "$name" =~ [^a-zA-Z0-9_/-] ]]; then
-    echo "Error: Script name contains invalid characters. Use only alphanumeric, underscore, dash, and forward slash." >&2
+  if [[ "$name" =~ [^a-zA-Z0-9_/.-] ]]; then
+    echo "Error: Script name contains invalid characters. Use only alphanumeric, underscore, dash, dot, and forward slash." >&2
     return 1
   fi
 }
