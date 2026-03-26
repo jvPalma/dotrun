@@ -43,5 +43,14 @@ if ($drrc_path | path exists) {
     }
 }
 
+# Generate Nushell aliases from POSIX .aliases files (bash is source of truth).
+# Runs a bash script that parses alias files and writes Nushell-compatible syntax
+# to ~/.cache/dotrun/aliases.nu. Simple aliases translate directly;
+# complex aliases (pipes, &&, subshells) are skipped with a comment.
+^bash ~/.local/share/dotrun/shell/nu/generate_aliases.sh
+
+# Source the generated aliases (Nushell requires literal for source)
+source ~/.cache/dotrun/aliases.nu
+
 # Source native Nushell completion (must be Nushell-native for tab-complete UX)
 source ~/.local/share/dotrun/shell/nu/dr_completion.nu

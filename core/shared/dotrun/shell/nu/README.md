@@ -21,7 +21,9 @@ Add this to your `~/.config/nushell/config.nu`:
 
 1. `.drrc.nu` runs the Bash `.drrc` via `capture-foreign-env`
 2. All env vars from Bash are captured (DR_CONFIG, DR_LOAD_HELPERS, PATH, user configs)
-3. Native Nushell completion is registered (`dr_completion.nu`)
+3. `generate_aliases.sh` translates POSIX `.aliases` files to `~/.cache/dotrun/aliases.nu`
+4. Generated aliases are sourced (simple aliases work; complex bash syntax is skipped)
+5. Native Nushell completion is registered (`dr_completion.nu`)
 
 ### Configs (Environment Variables)
 
@@ -30,14 +32,22 @@ No Nushell-specific config parsing is needed.
 
 ### Aliases
 
-Bash aliases are loaded by the Bash `.drrc`, but **Nushell cannot create aliases dynamically
-at runtime** — the `alias` keyword must be known at parse time. This is a fundamental
-Nushell limitation.
+Simple POSIX aliases (`alias name='cmd args'`) are automatically translated to Nushell
+syntax and loaded. On each `source ~/.drrc.nu`, a bash script reads all `.aliases` files
+and generates `~/.cache/dotrun/aliases.nu` which is then sourced.
 
-For aliases in Nushell, define them directly in your `~/.config/nushell/config.nu`:
+**What works:**
 
-    alias gs = git status
-    alias ll = ls -la
+    alias gs='git status'        → alias gs = git status
+    alias ll='ls -la'            → alias ll = ls -la
+
+**What gets skipped** (commented in the generated file):
+
+    alias deploy='cd ~/app && make'  → # SKIPPED (complex bash syntax)
+
+For complex aliases, define them directly in `~/.config/nushell/config.nu`:
+
+    alias deploy = bash -c "cd ~/app && make"
 
 ### Scripts
 
