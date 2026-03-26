@@ -5,11 +5,6 @@
 
 set -euo pipefail
 
-# Fallback if _detect_caller_shell not defined (e.g., sourced outside dr)
-if [[ $(type -t _detect_caller_shell) != "function" ]]; then
-  _detect_caller_shell() { echo "bash"; }
-fi
-
 # Input validation
 validate_script_name() {
   local name="$1"
@@ -17,8 +12,8 @@ validate_script_name() {
     echo "Error: Script name cannot be empty" >&2
     return 1
   fi
-  if [[ "$name" =~ [^a-zA-Z0-9_/.-] ]]; then
-    echo "Error: Script name contains invalid characters. Use only alphanumeric, underscore, dash, dot, and forward slash." >&2
+  if [[ "$name" =~ [^a-zA-Z0-9_/-] ]]; then
+    echo "Error: Script name contains invalid characters. Use only alphanumeric, underscore, dash, and forward slash." >&2
     return 1
   fi
 }
@@ -50,49 +45,23 @@ list_scripts() {
 }
 
 # Create script skeleton
-# Determines file extension from name (.nu or .sh) or caller shell
 create_script_skeleton() {
   local name="$1"
-  local ext file template
-
-  # Determine extension and template
-  case "$name" in
-    *.nu)
-      ext=".nu"
-      template="$TEMPLATE_NEW_SCRIPT_NU"
-      name="${name%.nu}"
-      ;;
-    *.sh)
-      ext=".sh"
-      template="$TEMPLATE_NEW_SCRIPT"
-      name="${name%.sh}"
-      ;;
-    *)
-      local caller_shell
-      caller_shell="$(_detect_caller_shell)"
-      if [[ "$caller_shell" == "nu" ]]; then
-        ext=".nu"
-        template="$TEMPLATE_NEW_SCRIPT_NU"
-      else
-        ext=".sh"
-        template="$TEMPLATE_NEW_SCRIPT"
-      fi
-      ;;
-  esac
-
-  file="$USER_COLLECTION_SCRIPTS/${name}${ext}"
+  local file="$USER_COLLECTION_SCRIPTS/$name.sh"
   mkdir -p "$(dirname "$file")"
 
-  local script_basename
-  script_basename="$(basename "$name")"
+  # Create script file from template
+  local script_basename="$(basename "$name")"
 
-  if [[ ! -f "$template" ]]; then
-    echo "Error: Template file not found at $template" >&2
+  # Check if template file exists
+  if [[ ! -f "$TEMPLATE_NEW_SCRIPT" ]]; then
+    echo "Error: Template file not found at $TEMPLATE_NEW_SCRIPT" >&2
     echo "Please run the installer to set up DotRun properly." >&2
     return 1
   fi
 
-  sed "s/{{SCRIPT_NAME}}/$script_basename/g" "$template" > "$file"
+  # Copy template and replace placeholder
+  sed "s/{{SCRIPT_NAME}}/$script_basename/g" "$TEMPLATE_NEW_SCRIPT" > "$file"
   chmod +x "$file"
 }
 
@@ -100,69 +69,23 @@ create_script_skeleton() {
 find_script_file() {
   local query="$1"
 
-  # Determine extension handling
-  local has_explicit_ext=false
-  local ext=""
-  case "$query" in
-    *.sh) has_explicit_ext=true; ext=".sh" ;;
-    *.nu) has_explicit_ext=true; ext=".nu" ;;
-  esac
-
-  # 1) explicit extension — find exactly that file
-  if [[ "$has_explicit_ext" == true ]]; then
-    local exact="$USER_COLLECTION_SCRIPTS/$query"
+  # 1) explicit sub-folder path?
+  if [[ "$query" == */* ]]; then
+    local exact="$USER_COLLECTION_SCRIPTS/$query.sh"
     if [[ -f "$exact" ]]; then
       _validate_script_file "$exact" && echo "$exact"
       return
     fi
-    # fallback: search by basename with explicit extension
-    local base
-    base="$(basename "$query")"
-    local found_file
-    found_file=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "$base" -print 2>/dev/null | head -n 1)
-    if [[ -n "$found_file" ]]; then
-      _validate_script_file "$found_file" && echo "$found_file"
-    fi
-    return
   fi
 
-  # 2) No explicit extension — shell-aware preference ordering
-  local caller_shell
-  caller_shell="$(_detect_caller_shell)"
-  local primary_ext secondary_ext
-  if [[ "$caller_shell" == "nu" ]]; then
-    primary_ext=".nu"
-    secondary_ext=".sh"
-  else
-    primary_ext=".sh"
-    secondary_ext=".nu"
-  fi
-
-  # Try explicit path first (subfolder queries like "work/deploy")
-  if [[ "$query" == */* ]]; then
-    local primary="$USER_COLLECTION_SCRIPTS/${query}${primary_ext}"
-    local secondary="$USER_COLLECTION_SCRIPTS/${query}${secondary_ext}"
-    if [[ -f "$primary" ]]; then
-      _validate_script_file "$primary" && echo "$primary"
-      return
-    elif [[ -f "$secondary" ]]; then
-      _validate_script_file "$secondary" && echo "$secondary"
-      return
-    fi
-  fi
-
-  # Fallback: search by basename
+  # 2) fallback: search anywhere for basename
   local base
-  base="$(basename "$query")"
-  local found_primary found_secondary
-  found_primary=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "${base}${primary_ext}" -print 2>/dev/null | head -n 1)
-  if [[ -n "$found_primary" ]]; then
-    _validate_script_file "$found_primary" && echo "$found_primary"
-    return
-  fi
-  found_secondary=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "${base}${secondary_ext}" -print 2>/dev/null | head -n 1)
-  if [[ -n "$found_secondary" ]]; then
-    _validate_script_file "$found_secondary" && echo "$found_secondary"
+  base="$(basename "$query").sh"
+  local found_file
+  found_file=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "$base" -print 2>/dev/null | head -n 1)
+
+  if [[ -n "$found_file" ]]; then
+    _validate_script_file "$found_file" && echo "$found_file"
   fi
 }
 
@@ -185,19 +108,9 @@ add_script() {
   validate_script_name "$name" || exit 1
   scripts_check_prerequisites
 
-  local ext
-  case "$name" in
-    *.nu) ext=".nu"; name="${name%.nu}" ;;
-    *.sh) ext=".sh"; name="${name%.sh}" ;;
-    *)
-      local caller_shell
-      caller_shell="$(_detect_caller_shell)"
-      if [[ "$caller_shell" == "nu" ]]; then ext=".nu"; else ext=".sh"; fi
-      ;;
-  esac
-  local file="$USER_COLLECTION_SCRIPTS/${name}${ext}"
+  local file="$USER_COLLECTION_SCRIPTS/$name.sh"
   if [[ ! -f "$file" ]]; then
-    create_script_skeleton "${name}${ext}"
+    create_script_skeleton "$name"
     echo "Created new script: $file"
   fi
 
@@ -208,7 +121,7 @@ add_script() {
   fi
 
   "$EDITOR" "$file"
-  [[ "$file" == *.sh ]] && [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
+  [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
 }
 
 edit_script() {
@@ -222,7 +135,7 @@ edit_script() {
     fi
 
     "$EDITOR" "$file"
-    [[ "$file" == *.sh ]] && [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
+    [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
   else
     echo "Error: Script '$1' not found" >&2
     echo "Use 'dr -l' to list available scripts" >&2
@@ -242,21 +155,11 @@ set_script() {
     exit 1
   fi
 
-  local ext
-  case "$name" in
-    *.nu) ext=".nu"; name="${name%.nu}" ;;
-    *.sh) ext=".sh"; name="${name%.sh}" ;;
-    *)
-      local caller_shell
-      caller_shell="$(_detect_caller_shell)"
-      if [[ "$caller_shell" == "nu" ]]; then ext=".nu"; else ext=".sh"; fi
-      ;;
-  esac
-  local file="$USER_COLLECTION_SCRIPTS/${name}${ext}"
+  local file="$USER_COLLECTION_SCRIPTS/$name.sh"
 
   # If file doesn't exist, create skeleton
   if [[ ! -f "$file" ]]; then
-    create_script_skeleton "${name}${ext}"
+    create_script_skeleton "$name"
     echo "Created new script: $file"
   else
     echo "Opening existing script: $file"
@@ -264,7 +167,7 @@ set_script() {
 
   # Open in editor (works for both new and existing)
   "$EDITOR" "$file"
-  [[ "$file" == *.sh ]] && [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
+  [[ $(type -t run_shell_lint) == "function" ]] && run_shell_lint "$file"
 }
 
 show_script_help() {
@@ -308,21 +211,11 @@ move_script() {
 
   # Get relative paths
   local source_rel="${source_file#"$USER_COLLECTION_SCRIPTS"/}"
-  # Detect source extension to preserve it on move
-  local source_ext=".sh"
-  case "$source_file" in
-    *.nu) source_ext=".nu" ;;
-  esac
-  local source_name="$(basename "$source_rel" "$source_ext")"
+  local source_name="$(basename "$source_rel" .sh)"
   local source_dir="$(dirname "$source_rel")"
 
-  # Construct destination paths (preserve source extension)
-  local dest_ext="$source_ext"
-  case "$destination" in
-    *.nu) dest_ext=".nu"; destination="${destination%.nu}" ;;
-    *.sh) dest_ext=".sh"; destination="${destination%.sh}" ;;
-  esac
-  local dest_file="$USER_COLLECTION_SCRIPTS/${destination}${dest_ext}"
+  # Construct destination paths
+  local dest_file="$USER_COLLECTION_SCRIPTS/$destination.sh"
   local dest_name="$(basename "$destination")"
   local dest_dir="$(dirname "$destination")"
 
@@ -463,18 +356,5 @@ run_script() {
   export DR_CONFIG="$USER_COLLECTION_PATH"
   export DR_LOAD_HELPERS="${HOME}/.local/share/dotrun/helpers/loadHelpers.sh"
 
-  # Select interpreter based on file extension
-  case "$file" in
-    *.nu)
-      if ! command -v nu >/dev/null 2>&1; then
-        echo "Error: Nushell (nu) is not installed. Cannot run '$name'" >&2
-        echo "Install Nushell: https://www.nushell.sh/book/installation.html" >&2
-        exit 1
-      fi
-      nu "$file" "$@"
-      ;;
-    *)
-      "$file" "$@"
-      ;;
-  esac
+  "$file" "$@"
 }

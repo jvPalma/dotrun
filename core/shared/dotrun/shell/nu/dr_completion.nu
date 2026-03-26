@@ -18,7 +18,7 @@ def dr-filesystem-find [
     }
 
     let ext = match $context {
-        "scripts" => [".sh" ".nu"]
+        "scripts" => [".sh"]
         "aliases" => [".aliases"]
         "configs" => [".config"]
         _ => []

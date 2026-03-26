@@ -1,14 +1,17 @@
 # DotRun Nushell Integration
 
-Nushell is supported as a first-class shell in DotRun alongside Bash, Zsh, and Fish.
+Nushell is supported as a shell in DotRun alongside Bash, Zsh, and Fish.
+
+**Design principle:** Bash is the single source of truth. Nushell integration uses
+`capture-foreign-env` to run the real Bash `.drrc` through bash and capture all
+resulting environment variables. Only tab completion requires native Nushell code.
 
 ## How It Works
 
 ### Bootstrap
 
 DotRun integrates with Nushell through `~/.drrc.nu`, which is sourced from your
-`~/.config/nushell/config.nu`. Unlike Bash/Zsh/Fish, Nushell cannot source bash files,
-so `.drrc.nu` acts as both the config file and the config loader.
+`~/.config/nushell/config.nu`.
 
 Add this to your `~/.config/nushell/config.nu`:
 
@@ -16,49 +19,30 @@ Add this to your `~/.config/nushell/config.nu`:
 
 ### Load Order
 
-1. Environment variables (`$env.DR_CONFIG`, `$env.DR_LOAD_HELPERS`)
-2. `~/.local/bin` added to PATH
-3. Config files parsed and loaded (`configs.nu`)
-4. Alias files parsed and loaded (`aliases.nu`)
-5. Completion registered (`dr_completion.nu`)
-
-### Aliases
-
-DotRun parses existing POSIX `.aliases` files (`alias name='command'`) for basic compatibility.
-However, **Nushell cannot create aliases dynamically at runtime** — the `alias` keyword must be
-known at parse time.
-
-For full alias support in Nushell, create native `.aliases.nu` files:
-
-    ~/.config/dotrun/aliases/mytools.aliases.nu
-
-Native `.aliases.nu` files must be sourced explicitly in your `config.nu` since Nushell's
-`source` command requires string literals.
+1. `.drrc.nu` runs the Bash `.drrc` via `capture-foreign-env`
+2. All env vars from Bash are captured (DR_CONFIG, DR_LOAD_HELPERS, PATH, user configs)
+3. Native Nushell completion is registered (`dr_completion.nu`)
 
 ### Configs (Environment Variables)
 
-POSIX `.config` files (`export KEY="value"`) are parsed and translated to `$env.KEY = "value"`.
-This works fully — environment variables can be set dynamically in Nushell via `load-env`.
+POSIX `.config` files (`export KEY="value"`) are loaded by Bash and captured automatically.
+No Nushell-specific config parsing is needed.
 
-For Nushell-specific config, create native `.config.nu` files:
+### Aliases
 
-    ~/.config/dotrun/configs/myenv.config.nu
+Bash aliases are loaded by the Bash `.drrc`, but **Nushell cannot create aliases dynamically
+at runtime** — the `alias` keyword must be known at parse time. This is a fundamental
+Nushell limitation.
+
+For aliases in Nushell, define them directly in your `~/.config/nushell/config.nu`:
+
+    alias gs = git status
+    alias ll = ls -la
 
 ### Scripts
 
-DotRun supports both `.sh` and `.nu` scripts:
-
-| Command | From Nushell | From Bash |
-|---|---|---|
-| `dr myscript` | Prefers `.nu`, falls back to `.sh` | Prefers `.sh`, falls back to `.nu` |
-| `dr myscript.nu` | Runs `.nu` file | Runs `.nu` file |
-| `dr myscript.sh` | Runs `.sh` file | Runs `.sh` file |
-
-Create scripts:
-
-    dr set myscript       # Creates .nu from Nushell, .sh from Bash
-    dr set myscript.nu    # Always creates .nu
-    dr set myscript.sh    # Always creates .sh
+All scripts are Bash (`.sh`). `dr` always runs scripts through bash regardless of
+which shell invoked it.
 
 ### Completions
 
@@ -80,40 +64,31 @@ Tab completion works with the same behavior as other shells:
 
 | Feature | Bash/Zsh | Fish | Nushell |
 |---|---|---|---|
-| Bootstrap | `.drrc` -> `.dr_config_loader` | `.drrc` -> `.dr_config_loader` | `.drrc.nu` (direct) |
-| Alias parsing | `source` directly | Custom parser | Custom parser (limited) |
-| Config parsing | `source` directly | Custom parser | Custom parser (full) |
+| Bootstrap | `.drrc` → `.dr_config_loader` | `.drrc` → `.dr_config_loader` | `.drrc.nu` → `capture-foreign-env` → `.drrc` |
+| Config loading | `source` directly | Custom parser | Captured from Bash |
+| Alias loading | `source` directly | Custom parser | Not supported (Nushell limitation) |
 | Completion | imperative (compgen/compdef) | declarative (complete -c) | extern + custom completer |
-| Reload | `dr reload` works | `dr reload` works | Manual `source` required |
+| Reload | `dr reload` works | `dr reload` works | Manual `source ~/.drrc.nu` required |
 
 ## Known Limitations
 
 1. **Dynamic aliases** — Nushell aliases must be defined at parse time, not runtime.
-   POSIX `.aliases` files are parsed but cannot create Nushell aliases dynamically.
-   Use `.aliases.nu` files instead.
+   Define aliases directly in your `config.nu`.
 
 2. **`dr reload`** — Cannot modify parent Nushell environment from a child bash process.
-
-3. **Complex bash aliases** — Aliases using `&&`, pipes, or subshells may not parse correctly.
-   Write these as `.aliases.nu` with Nushell-native syntax.
-
-4. **Dynamic `source`** — Nushell requires string literals for `source`. Native `.aliases.nu`
-   and `.config.nu` files must be sourced explicitly in your `config.nu`.
+   Use `source ~/.drrc.nu` instead.
 
 ## Files
 
 | File | Purpose |
 |---|---|
-| `aliases.nu` | Alias loader (POSIX parser + native `.nu` guidance) |
-| `configs.nu` | Config loader (POSIX parser + native `.nu` guidance) |
-| `dr_completion.nu` | Tab completion system |
-| `aliases.bats` | Tests for alias loader |
-| `configs.bats` | Tests for config loader |
+| `~/.drrc.nu` | Bootstrap: captures Bash `.drrc` env + sources completion |
+| `dr_completion.nu` | Native Nushell tab completion |
 | `dr_completion.bats` | Tests for completion system |
 
 ## Testing
 
-Run all Nushell tests:
+Run Nushell completion tests:
 
     bats core/shared/dotrun/shell/nu/*.bats
 

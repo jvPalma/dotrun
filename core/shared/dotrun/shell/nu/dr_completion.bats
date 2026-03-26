@@ -8,10 +8,8 @@ setup() {
     mkdir -p "$TEST_DIR/.config/dotrun/scripts/work"
     mkdir -p "$TEST_DIR/.config/dotrun/scripts/system"
     echo '#!/bin/bash' > "$TEST_DIR/.config/dotrun/scripts/hello.sh"
-    echo 'def main [] {}' > "$TEST_DIR/.config/dotrun/scripts/hello.nu"
     echo '#!/bin/bash' > "$TEST_DIR/.config/dotrun/scripts/work/deploy.sh"
     chmod +x "$TEST_DIR/.config/dotrun/scripts/hello.sh"
-    chmod +x "$TEST_DIR/.config/dotrun/scripts/hello.nu"
     chmod +x "$TEST_DIR/.config/dotrun/scripts/work/deploy.sh"
 
     mkdir -p "$TEST_DIR/.config/dotrun/aliases"
@@ -33,18 +31,6 @@ teardown() {
     "
     [ "$status" -eq 0 ]
     [[ "$output" == *"hello"* ]]
-}
-
-@test "dr-filesystem-find deduplicates .sh and .nu with same name" {
-    run nu -c "
-        \$env.HOME = '$TEST_DIR'
-        source core/shared/dotrun/shell/nu/dr_completion.nu
-        dr-filesystem-find scripts file single | to json
-    "
-    [ "$status" -eq 0 ]
-    # hello.sh and hello.nu should produce exactly one "hello" entry
-    count=$(echo "$output" | grep -o '"hello"' | wc -l)
-    [ "$count" -eq 1 ]
 }
 
 @test "dr-filesystem-find returns directories" {

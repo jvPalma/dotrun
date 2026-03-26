@@ -1,23 +1,45 @@
 # DotRun Configuration - Nushell
 # This file is managed by DotRun. Manual edits may be overwritten.
 #
-# IMPORTANT: Nushell's `source` requires string literals known at parse time.
-# All paths below are hard-coded to the standard install location.
+# DESIGN: Bash is the single source of truth. We source the real .drrc through
+# bash and capture the resulting environment variables (DR_CONFIG, DR_LOAD_HELPERS,
+# PATH, and all user configs). Only completion needs a native Nushell implementation.
 
-$env.DR_CONFIG = ($env.HOME | path join ".config" "dotrun")
-$env.DR_LOAD_HELPERS = ($env.HOME | path join ".local" "share" "dotrun" "helpers" "loadHelpers.sh")
+# Capture environment from the bash .drrc (the actual source of truth)
+# This runs .drrc in bash and captures all env var changes.
+def capture-foreign-env [
+    --shell (-s): string = /bin/bash
+    --arguments (-a): list<string> = []
+] {
+    let script_contents = $in;
+    let env_out = with-env { SCRIPT_TO_SOURCE: $script_contents } {
+        ^$shell ...$arguments -c `
+        env
+        echo '<ENV_CAPTURE_EVAL_FENCE>'
+        eval "$SCRIPT_TO_SOURCE"
+        echo '<ENV_CAPTURE_EVAL_FENCE>'
+        env -0 -u _ -u _AST_FEATURES -u SHLVL`
+    }
+    | split row '<ENV_CAPTURE_EVAL_FENCE>'
+    | {
+        before: ($in | first | str trim | lines)
+        after: ($in | last | str trim | split row (char --integer 0))
+    }
 
-# Add ~/.local/bin to PATH if not already present
-let local_bin = ($env.HOME | path join ".local" "bin")
-if not ($env.PATH | split row (char esep) | any {|p| $p == $local_bin}) {
-    $env.PATH = ($env.PATH | prepend $local_bin)
+    $env_out.after
+    | where { |line| $line not-in $env_out.before }
+    | parse "{key}={value}"
+    | transpose --header-row --as-record
+    | if $in == [] { {} } else { $in }
 }
 
-# Source configs loader (hard-coded path — Nushell requires literal strings for source)
-source ~/.local/share/dotrun/shell/nu/configs.nu
+let drrc_path = ($env.HOME | path join ".drrc")
+if ($drrc_path | path exists) {
+    let captured = (open $drrc_path | capture-foreign-env -s /bin/bash)
+    if not ($captured | is-empty) {
+        load-env $captured
+    }
+}
 
-# Source aliases loader
-source ~/.local/share/dotrun/shell/nu/aliases.nu
-
-# Source completion
+# Source native Nushell completion (must be Nushell-native for tab-complete UX)
 source ~/.local/share/dotrun/shell/nu/dr_completion.nu
