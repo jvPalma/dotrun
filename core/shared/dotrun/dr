@@ -74,6 +74,32 @@ SHARED_DR_HELP_MESSAGES_PATH="$SCRIPT_DIR/core/help-messages"
 # shellcheck disable=SC1090
 [[ -f "$SHARED_DR_HELPERS_LINT" ]] && source "$SHARED_DR_HELPERS_LINT"
 
+# Detect the caller's shell (not the script's shell — dr always runs in bash)
+# Uses parent process inspection (primary) with $NU_VERSION as fallback
+_detect_caller_shell() {
+  local ppid shell_name
+  ppid="$(ps -p $$ -o ppid= 2>/dev/null | tr -d ' ')"
+  for _ in 1 2 3; do
+    if [[ -n "$ppid" ]] && [[ "$ppid" != "1" ]]; then
+      shell_name="$(ps -p "$ppid" -o comm= 2>/dev/null)"
+      case "$shell_name" in
+        nu*) echo "nu"; return ;;
+        fish*) echo "fish"; return ;;
+        zsh*) echo "zsh"; return ;;
+        bash*) echo "bash"; return ;;
+      esac
+      ppid="$(ps -p "$ppid" -o ppid= 2>/dev/null | tr -d ' ')"
+    else
+      break
+    fi
+  done
+  # Fallback to environment variables
+  if [[ -n "${NU_VERSION:-}" ]]; then echo "nu"; return; fi
+  if [[ -n "${FISH_VERSION:-}" ]]; then echo "fish"; return; fi
+  if [[ -n "${ZSH_VERSION:-}" ]]; then echo "zsh"; return; fi
+  echo "bash"
+}
+
 # Lazy-load module functions (source only when needed)
 _load_scripts_module() {
   if [[ $(type -t set_script) != "function" ]]; then
@@ -114,6 +140,14 @@ _load_upgrade_module() {
 case "${1:-}" in
 -r|reload)
   # Feature-agnostic reload command
+  caller_shell="$(_detect_caller_shell)"
+  if [[ "$caller_shell" == "nu" ]]; then
+    echo "Nushell does not support reload from a child process."
+    echo "Run this in your Nushell session:"
+    echo "  source ~/.drrc.nu"
+    exit 0
+  fi
+
   drrc="$HOME/.drrc"
 
   if [[ ! -f "$drrc" ]]; then

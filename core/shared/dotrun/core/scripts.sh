@@ -73,17 +73,7 @@ find_script_file() {
   if [[ "$query" == */* ]]; then
     local exact="$USER_COLLECTION_SCRIPTS/$query.sh"
     if [[ -f "$exact" ]]; then
-      # Check if file is executable
-      if [[ ! -x "$exact" ]]; then
-        echo "Error: Script '$exact' is not executable" >&2
-        return 1
-      fi
-      # Check for circular symlinks
-      if [[ -L "$exact" ]] && ! readlink -e "$exact" >/dev/null 2>&1; then
-        echo "Error: Script '$exact' is a broken symlink" >&2
-        return 1
-      fi
-      echo "$exact"
+      _validate_script_file "$exact" && echo "$exact"
       return
     fi
   fi
@@ -95,18 +85,22 @@ find_script_file() {
   found_file=$(find "$USER_COLLECTION_SCRIPTS" -name '.*' -prune -o -type f -name "$base" -print 2>/dev/null | head -n 1)
 
   if [[ -n "$found_file" ]]; then
-    # Check if file is executable
-    if [[ ! -x "$found_file" ]]; then
-      echo "Error: Script '$found_file' is not executable" >&2
-      return 1
-    fi
-    # Check for circular symlinks
-    if [[ -L "$found_file" ]] && ! readlink -e "$found_file" >/dev/null 2>&1; then
-      echo "Error: Script '$found_file' is a broken symlink" >&2
-      return 1
-    fi
-    echo "$found_file"
+    _validate_script_file "$found_file" && echo "$found_file"
   fi
+}
+
+# Validate a script file is executable and not a broken symlink
+_validate_script_file() {
+  local file="$1"
+  if [[ ! -x "$file" ]]; then
+    echo "Error: Script '$file' is not executable" >&2
+    return 1
+  fi
+  if [[ -L "$file" ]] && ! readlink -e "$file" >/dev/null 2>&1; then
+    echo "Error: Script '$file' is a broken symlink" >&2
+    return 1
+  fi
+  return 0
 }
 
 add_script() {

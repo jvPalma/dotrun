@@ -60,7 +60,12 @@ detect_shell() {
   if [ -n "${FISH_VERSION:-}" ]; then
     echo "fish"
     return
-  elif [ -n "${ZSH_VERSION:-}" ]; then
+  fi
+  if [ -n "${NU_VERSION:-}" ]; then
+    echo "nu"
+    return
+  fi
+  if [ -n "${ZSH_VERSION:-}" ]; then
     echo "zsh"
     return
   fi
@@ -84,6 +89,10 @@ detect_shell() {
           echo "zsh"
           return
           ;;
+        nu*)
+          echo "nu"
+          return
+          ;;
         bash*)
           echo "bash"
           return
@@ -100,6 +109,7 @@ detect_shell() {
   case "${SHELL:-}" in
     *fish*) echo "fish" ;;
     *zsh*) echo "zsh" ;;
+    *nu*) echo "nu" ;;
     *bash*) echo "bash" ;;
     *) echo "bash" ;; # Ultimate fallback
   esac
@@ -126,6 +136,9 @@ get_shell_config() {
   case "$shell" in
     fish)
       echo "$INSTALL_HOME/.config/fish/config.fish"
+      ;;
+    nu)
+      echo "$INSTALL_HOME/.config/nushell/config.nu"
       ;;
     zsh)
       if [ -f "$INSTALL_HOME/.zshrc" ]; then
@@ -441,6 +454,18 @@ main() {
     log_info "$drrc_file already exists"
   fi
 
+  # Special handling for Nushell - copy .drrc.nu
+  if [ "$shell_type" = "nu" ]; then
+    local drrc_nu_source="$src_dir/core/home/.drrc.nu"
+    local drrc_nu_target="$HOME/.drrc.nu"
+    if [ -f "$drrc_nu_source" ]; then
+      cp "$drrc_nu_source" "$drrc_nu_target"
+      log_success "Created $drrc_nu_target"
+    else
+      log_error "Source file not found: $drrc_nu_source"
+    fi
+  fi
+
   # Special handling for Fish completion - copy to fish completions directory
   if [ "$shell_type" = "fish" ]; then
     local fish_completion_src="$shared_dir/shell/fish/dr_completion.fish"
@@ -472,6 +497,9 @@ main() {
       fish_instructions="true"
       integration_cmd="# Fish shell integration (see special instructions below)"
       ;;
+    nu)
+      integration_cmd="source ~/.drrc.nu"
+      ;;
     *)
       integration_cmd="echo 'source $display_drrc_file' >> $shell_config"
       ;;
@@ -479,7 +507,7 @@ main() {
 
   # Check if already integrated
   local already_integrated=false
-  if [ -f "$shell_config" ] && grep -q "\.drrc" "$shell_config" 2>/dev/null; then
+  if [ -f "$shell_config" ] && (grep -q "\.drrc" "$shell_config" 2>/dev/null || grep -q "drrc.nu" "$shell_config" 2>/dev/null); then
     already_integrated=true
   fi
 

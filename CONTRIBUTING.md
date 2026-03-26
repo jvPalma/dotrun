@@ -124,6 +124,7 @@ dotrun/
 │   │   │   ├── bash/           # Bash-specific code
 │   │   │   ├── zsh/            # Zsh-specific code
 │   │   │   └── fish/           # Fish-specific code
+│   │   │   └── nu/             # Nushell-specific code
 │   │   └── VERSION             # Version file
 │   └── config/dotrun/          # Example scripts and configs
 ├── install.sh                  # Installation script
