@@ -14,21 +14,23 @@ def capture-foreign-env [
     let script_contents = $in;
     let env_out = with-env { SCRIPT_TO_SOURCE: $script_contents } {
         ^$shell ...$arguments -c `
-        env
-        echo '<ENV_CAPTURE_EVAL_FENCE>'
+        env -0 -u _ -u _AST_FEATURES -u SHLVL
+        printf '<ENV_CAPTURE_EVAL_FENCE>'
         eval "$SCRIPT_TO_SOURCE"
-        echo '<ENV_CAPTURE_EVAL_FENCE>'
+        printf '<ENV_CAPTURE_EVAL_FENCE>'
         env -0 -u _ -u _AST_FEATURES -u SHLVL`
     }
     | split row '<ENV_CAPTURE_EVAL_FENCE>'
     | {
-        before: ($in | first | str trim | lines)
+        before: ($in | first | str trim | split row (char --integer 0))
         after: ($in | last | str trim | split row (char --integer 0))
     }
 
+    # Use null-delimited entries for both before/after, and regex to split
+    # only on the first '=' (handles values containing '=' correctly)
     $env_out.after
     | where { |line| $line not-in $env_out.before }
-    | parse "{key}={value}"
+    | parse --regex '^(?P<key>[^=]+)=(?P<value>[\s\S]*)$'
     | transpose --header-row --as-record
     | if $in == [] { {} } else { $in }
 }
