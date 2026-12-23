@@ -167,7 +167,7 @@ config_remove() {
       dir_path="$(dirname "$dir_path")"
     done
 
-    echo "Run 'dr -r' or restart your shell to apply changes"
+    echo "Open a new shell to remove the config from your environment"
   else
     echo "Cancelled"
   fi

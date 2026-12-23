@@ -3,7 +3,7 @@
 </p>
 
 <p align="center">
-  <a href="VERSION"><img src="https://img.shields.io/badge/version-3.1.3-blue.svg" alt="Version" /></a>
+  <a href="VERSION"><img src="https://img.shields.io/badge/version-3.2.0-blue.svg" alt="Version" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-green.svg" alt="License" /></a>
   <img src="https://img.shields.io/badge/shell-bash%20%7C%20zsh%20%7C%20fish-blue.svg" alt="Shell Support" />
 </p>
@@ -120,7 +120,13 @@ dr deploy staging # Run with confidence
 bash <(curl -fsSL https://raw.githubusercontent.com/jvPalma/dotrun/master/install.sh)
 ```
 
-Installs to `~/.local/bin/dr` with workspace in `~/.config/dotrun/`
+Installs `~/.local/bin/dr` and creates the workspace in `~/.config/dotrun/`.
+The installer configures startup and Tab completion for your Bash, Zsh, or Fish
+login shell and any other supported shell with an existing startup file.
+Run the installer again if you start using another shell.
+
+Open a new terminal, or run `source ~/.drrc` in Bash or Zsh or
+`source ~/.local/share/dotrun/shell/fish/init.fish` in Fish.
 
 ## Quick Start
 

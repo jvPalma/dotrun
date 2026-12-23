@@ -39,22 +39,22 @@
 
 ## Shell Integration
 
+The installer configures the supported login shell and other supported shells
+with existing startup files.
+
 ```
-`~/.bashrc` / `~/.zshrc` / `~/.config/fish/config.fish`
-    ↓
-~/.drrc (sources all below)
-    ↓
-~/.local/share/dotrun/.dr_config_loader
-    ↓
-Shell-specific loaders:
-├── configs.sh   → Sources *.config files
-├── aliases.sh   → Sources *.aliases files
-└── completion   → Tab completion
+Bash startup files or Zsh .zshrc         Fish config.fish
+    ↓                                        ↓
+~/.drrc                                 shell/fish/init.fish
+    ↓                                        │
+.dr_config_loader                            │
+    ↓                                        ↓
+Shell-specific configs → aliases → completion
 ```
 
-**Load order**: System defaults → `~/.drrc` → Configs (alphabetically) → Aliases → Completion
-
-**Reload**: `dr -r` shows instructions, `source ~/.drrc` actually reloads
+The `dr` shell function reloads new and changed configs and aliases in the
+current shell with `dr -r` or `dr reload`. Open a new shell after removing
+definitions. The function forwards other commands to the executable.
 
 ---
 
@@ -65,7 +65,7 @@ dr script-name args...
     ↓
 Primary Router (case $1):
 ├── -l/-L     → list_scripts()
-├── -r        → reload instructions
+├── -r        → print initialization instructions and exit 1
 ├── -a        → aliases namespace
 ├── -c        → config namespace
 ├── -col      → collections namespace

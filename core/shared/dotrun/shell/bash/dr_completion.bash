@@ -419,4 +419,5 @@ _dr_autocomplete() {
 # Register with options:
 # -o nospace: don't add space after completion (for folder navigation)
 # -o nosort: maintain our custom ordering (folders first, scripts second)
-complete -F _dr_autocomplete -o nospace -o nosort dr
+complete -F _dr_autocomplete -o nospace -o nosort dr 2>/dev/null ||
+  complete -F _dr_autocomplete -o nospace dr

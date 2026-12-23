@@ -6,22 +6,26 @@
 
 #* =================== SHELL CONFIGURATIONS ====== *#
 # Detect current shell
-if [ -n "$BASH_VERSION" ]; then
+if [ -n "${BASH_VERSION:-}" ]; then
   CURRENT_SHELL="bash"
-elif [ -n "$ZSH_VERSION" ]; then
+elif [ -n "${ZSH_VERSION:-}" ]; then
   CURRENT_SHELL="zsh"
-elif [ -n "$FISH_VERSION" ]; then
-  CURRENT_SHELL="fish"
 else
-  CURRENT_SHELL="unknown"
+  return 0
 fi
 
 export CURRENT_SHELL
+_DR_SHELL_LOADED=1
+if [[ "$CURRENT_SHELL" == bash ]]; then
+  export -n _DR_SHELL_LOADED
+else
+  typeset -g +x _DR_SHELL_LOADED
+fi
 
 # Add ~/.local/bin to PATH if not already present
-case ":$PATH:" in
+case ":${PATH:-}:" in
   *":$HOME/.local/bin:"*) ;;
-  *) export PATH="$HOME/.local/bin:$PATH" ;;
+  *) export PATH="$HOME/.local/bin${PATH:+:$PATH}" ;;
 esac
 
 # Set paths for shell-specific files in ~/.local/share/dotrun/
@@ -43,8 +47,6 @@ if [[ $CURRENT_SHELL == "bash" ]]; then
   fi
 elif [[ $CURRENT_SHELL == "zsh" ]]; then
   SHELL_COMPLETION="${SHELL_COMPLETION}.zsh"
-elif [[ $CURRENT_SHELL == "fish" ]]; then
-  SHELL_COMPLETION="${SHELL_COMPLETION}.fish"
 fi
 
 #! 1st - Source configs loader
@@ -59,44 +61,64 @@ fi
 
 #! 3rd - Load completion
 if [[ $CURRENT_SHELL == "zsh" ]]; then
-  # Zsh: Use fpath-based discovery for universal plugin manager compatibility.
-  # Works with oh-my-zsh, zinit, sheldon, or manual compinit.
-  #
-  # 1. Add completions dir to fpath (compinit scans this for _dr)
-  # 2. Source the completion file (makes _dr available before compinit runs)
-  # 3. Set up a self-cleaning precmd hook that ensures compdef registration
-  #    survives turbo-mode plugin managers that reinitialize compinit
   ZSH_COMPLETIONS_DIR="${DOTRUN_SHARED}/shell/zsh/completions"
-  if [[ -d "$ZSH_COMPLETIONS_DIR" ]]; then
-    fpath=("$ZSH_COMPLETIONS_DIR" $fpath)
+  if [[ -d "$ZSH_COMPLETIONS_DIR" ]] && (( ${fpath[(Ie)$ZSH_COMPLETIONS_DIR]} == 0 )); then
+    fpath=("$ZSH_COMPLETIONS_DIR" "${fpath[@]}")
   fi
   if [[ -f "$SHELL_COMPLETION" ]]; then
     source "$SHELL_COMPLETION"
   fi
-  # Ensure compdef registration — handles all timing scenarios:
-  # - compinit already ran → register immediately
-  # - compinit runs later (turbo mode) → precmd hook retries until registered
+  # shellcheck disable=SC2154
   _dr_ensure_completion() {
-    # Already registered, clean up
-    if [[ "${_comps[dr]}" == "_dr" ]]; then
-      precmd_functions=(${precmd_functions:#_dr_ensure_completion})
-      unfunction _dr_ensure_completion 2>/dev/null
-      return
-    fi
-    # compdef available and _dr loaded → register now
-    if (( $+functions[compdef] )) && (( $+functions[_dr] )); then
-      compdef _dr dr 2>/dev/null
-      # Only clean up if registration actually took effect
-      if [[ "${_comps[dr]}" == "_dr" ]]; then
-        precmd_functions=(${precmd_functions:#_dr_ensure_completion})
-        unfunction _dr_ensure_completion 2>/dev/null
+    local deferred=false
+    if (( $+functions[zinit] || $+functions[zsh-defer] ||
+      ($+functions[zi] && ! $+functions[__zoxide_zi]) )) &&
+      zmodload zsh/sched 2>/dev/null; then
+      deferred=true
+      # A deferred compinit -C can replace _comps after the first prompt.
+      if [[ -z "${_dr_completion_checks:-}" ]]; then
+        typeset -g _dr_completion_checks=0
+        if (( $+functions[zicompdef] )); then
+          zicompdef _dr dr
+        fi
+        sched +1 _dr_ensure_completion idle
+      elif [[ "${1:-}" == idle ]]; then
+        _dr_completion_checks=$((_dr_completion_checks + 1))
+        if (( _dr_completion_checks < 15 )); then
+          sched +1 _dr_ensure_completion idle
+        fi
       fi
     fi
+    if (( ! $+functions[compdef] )); then
+      if ! "$deferred" || (( _dr_completion_checks >= 3 )); then
+        autoload -Uz compinit && compinit -i
+      fi
+    fi
+    if (( $+functions[compdef] && $+functions[_dr] && ${+_comps} )) &&
+      [[ "${_comps[dr]:-}" != _dr ]]; then
+      compdef _dr dr 2>/dev/null
+    fi
   }
-  precmd_functions+=(_dr_ensure_completion)
+  autoload -Uz add-zsh-hook
+  add-zsh-hook precmd _dr_ensure_completion
 else
-  # Bash/Fish: source the completion file directly
   if [ -f "$SHELL_COMPLETION" ]; then
     source "$SHELL_COMPLETION"
   fi
 fi
+
+function dr {
+  case "${1:-}" in
+    -r|reload)
+      if [[ ! -f "$HOME/.drrc" || ! -f "$HOME/.local/share/dotrun/.dr_config_loader" ]]; then
+        echo "Error: ~/.drrc or the DotRun loader is missing" >&2
+        return 1
+      fi
+      set --
+      # shellcheck source=/dev/null
+      source "$HOME/.drrc" || :
+      echo "Reloaded DotRun."
+      ;;
+    *) command dr "$@" ;;
+  esac
+}

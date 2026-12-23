@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 DotRun (`dr`) is a unified Bash script management framework that provides instant access to custom scripts, aliases, and configurations from anywhere. It supports Bash, Zsh, and Fish shells.
 
-**Version:** 3.1.3
+**Version:** 3.2.0
 
 ## Development Setup
 
@@ -234,43 +234,31 @@ Contains symlinks (dev) or copies (production) of `core/shared/dotrun/` contents
 
 ### Shell Integration
 
-DotRun bootstraps through a two-file pattern that integrates with shell initialization:
+The installer integrates the supported login shell and any other supported shell
+with an existing startup file. It appends guarded source lines in place.
 
-**User's shell config (`.bashrc`/`.zshrc`/`.config/fish/config.fish`):**
+- **Bash** loads `~/.drrc` from `~/.bashrc`. The installer also integrates the login
+  profile if it does not already source `~/.bashrc` or `~/.drrc`.
+- **Zsh** loads `~/.drrc` from `${ZDOTDIR:-$HOME}/.zshrc`.
+- **Fish** loads `~/.local/share/dotrun/shell/fish/init.fish` from
+  `${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish`.
 
-```bash
-# Source DotRun configuration
-[[ -f "$HOME/.drrc" ]] && source "$HOME/.drrc"
-```
+In Bash and Zsh, `~/.drrc` sets `DR_CONFIG` and `DR_LOAD_HELPERS`, then sources
+`loadHelpers.sh` and `.dr_config_loader`. The loader adds `~/.local/bin` to PATH,
+then loads configs, aliases, and completion in that order. Bash uses enhanced
+completion when ble.sh is loaded. Zsh registers completion before the first
+prompt, with idle retries for managers that defer `compinit`.
 
-**`~/.drrc` (user-facing config file):**
+Fish's `init.fish` adds `~/.local/bin` to PATH and loads configs in every shell.
+Interactive shells also load aliases and completion. Fish reads simple
+single-line definitions and skips definitions inside Bash blocks or behind
+guards. The config loader expands `$HOME` and `${HOME}` outside single quotes.
+It skips PATH assignments and exports with other unescaped variable references
+or backticks.
 
-- Sets environment variables (`DR_CONFIG`, `DR_LOAD_HELPERS`)
-- Sources `loadHelpers.sh` for helper function access
-- Sources `.dr_config_loader` for shell integration
-
-**`~/.local/share/dotrun/.dr_config_loader` (shell integration engine):**
-
-- Detects current shell (`bash`/`zsh`/`fish`)
-- Adds `~/.local/bin` to PATH
-- Sources shell-specific configs from `~/.local/share/dotrun/shell/<shell>/`
-- Loads completion system with plugin manager compatibility (Zsh uses fpath + precmd hook)
-
-**Workflow:**
-
-1. Shell starts → sources `.bashrc`/`.zshrc`
-2. `.bashrc`/`.zshrc` → sources `~/.drrc`
-3. `~/.drrc` → sources `.dr_config_loader`
-4. `.dr_config_loader` → sources `configs.sh`, `aliases.sh`, and completion files
-
-**Key features:**
-
-- **Plugin manager compatibility**: Zsh completion uses fpath discovery + self-cleaning precmd hook for turbo-mode loaders (oh-my-zsh, zinit, sheldon)
-- **Shell detection**: Automatic shell type detection via `$BASH_VERSION`/`$ZSH_VERSION`/`$FISH_VERSION`
-- **Conditional completion**: Bash detects ble.sh and loads enhanced completion with colors
-- **Lazy loading**: Configs → Aliases → Completion (ordered for dependency resolution)
-- **Unified filesystem finder**: All four completion engines (bash, zsh, fish, ble.sh) implement the same `_dr_filesystem_find` pattern with identical argument signatures `(context, type, depth, subcontext, pattern)`, ensuring consistent behavior across shells
-- **v3.1.3 Fish fixes**: `string match` crash (reordered `--` separator before pattern) and `$` regex escaping in `aliases.sh`/`configs.sh` to prevent variable interpolation
+The `dr` shell function handles `dr -r` and `dr reload` in the current shell.
+Open a new shell to clear removed definitions. The function forwards other
+commands to the `dr` executable.
 
 ### Script Documentation Format
 
