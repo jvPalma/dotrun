@@ -13,12 +13,12 @@ if [[ $_DR_BASH_MAJOR -ge 4 ]]; then
   # Bash 4+: Use associative array
   declare -gA _DR_LOADED_HELPERS 2>/dev/null || declare -A _DR_LOADED_HELPERS
   declare -gi _DR_LOAD_DEPTH=${_DR_LOAD_DEPTH:-0} 2>/dev/null
-  declare -gri _DR_LOAD_DEPTH_MAX=${_DR_LOAD_DEPTH_MAX:-10} 2>/dev/null
+  declare -gri _DR_LOAD_DEPTH_MAX="${_DR_LOAD_DEPTH_MAX:-10}" 2>/dev/null || true
 else
   # Bash 3: Use indexed array
   _DR_LOADED_HELPERS=()
-  _DR_LOAD_DEPTH=0
-  _DR_LOAD_DEPTH_MAX=10
+  _DR_LOAD_DEPTH="${_DR_LOAD_DEPTH:-0}"
+  _DR_LOAD_DEPTH_MAX="${_DR_LOAD_DEPTH_MAX:-10}"
 fi
 
 # Helper function to check if a path is already loaded (bash 3 compatible)

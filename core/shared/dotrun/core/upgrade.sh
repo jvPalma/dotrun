@@ -242,7 +242,7 @@ EOF
             cat <<EOF
 
 ${GREEN}✓ ${BOLD}Upgrade complete!${RESET}
-${GRAY}Restart your shell or run:${RESET} ${CYAN}dr reload${RESET}
+${GRAY}Open a new terminal to load the updated shell integration.${RESET}
 EOF
             return 0
             ;;

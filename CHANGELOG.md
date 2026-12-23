@@ -5,6 +5,23 @@ All notable changes to DotRun will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.2.0] - 2026-12-23
+
+### 🐛 Fixed
+
+- **Completion after a fresh install**: `dr <Tab>` works in every new shell without running `source ~/.drrc` by hand. The installer now adds DotRun to your shell startup file and installs the Zsh completion file it used to skip.
+- **`dr -r` / `dr reload`**: Reloads new and changed aliases and configs in the current shell. Open a new shell after removing definitions.
+- **Fish**: The installer sets up aliases, simple configs, completion, and reload.
+- **Listings**: Names that start with a dash or contain `|` display correctly. Unreadable files appear without documentation.
+
+### ⚡ Performance
+
+- **`dr -l` and `dr -L`**: About 2 seconds down to about 50 ms with 150 scripts.
+
+### 🔧 Changed
+
+- `install.sh` edits your shell startup files. It adds one line per file and does not repeat it on reinstall.
+
 ## [3.1.3] - 2026-02-12
 
 ### 🐛 Fixed

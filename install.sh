@@ -7,7 +7,6 @@
 set -euo pipefail
 
 INSTALL_CFG_PATH=${XDG_CONFIG_HOME:-$HOME/.config}
-INSTALL_HOME="$HOME"
 
 # ------------------------------------------------------------------
 # Utility Functions
@@ -120,33 +119,100 @@ is_in_path() {
   esac
 }
 
-# Get user's preferred shell config file
-get_shell_config() {
-  local shell="$1"
-  case "$shell" in
-    fish)
-      echo "$INSTALL_HOME/.config/fish/config.fish"
-      ;;
-    zsh)
-      if [ -f "$INSTALL_HOME/.zshrc" ]; then
-        echo "$INSTALL_HOME/.zshrc"
-      else
-        echo "$INSTALL_HOME/.zprofile"
+rc_has_integration() {
+  local rc="$1" target="$2"
+  [ -f "$rc" ] || return 1
+
+  DOTRUN_RC_TARGET="$target" awk '
+    BEGIN {
+      target = ENVIRON["DOTRUN_RC_TARGET"]
+      home = ENVIRON["HOME"]
+    }
+    {
+      line = $0
+      command_start = 1
+      source_arg = 0
+      while (1) {
+        sub(/^[ \t]+/, "", line)
+        if (line == "" || line ~ /^#/) break
+        if (match(line, /^(&&|\|\||;)/)) {
+          command_start = 1
+          source_arg = 0
+        } else if (match(line, /^([^ \t;&|"\047\\]+|"([^"\\]|\\.)*"|\047[^\047]*\047|\\.)+/)) {
+          word = substr(line, 1, RLENGTH)
+          if (target == ".dr_config_loader" && index(word, ".local/share/dotrun/.dr_config_loader")) {
+            found = 1
+            exit
+          }
+          if (source_arg) {
+            literal = home "/" target
+            home_var = "$HOME/" target
+            braced_home_var = "${HOME}/" target
+            if (word == "~/" target || word == home_var || word == braced_home_var ||
+                word == "\"" home_var "\"" || word == "\"" braced_home_var "\"" ||
+                word == literal || word == "\"" literal "\"" || word == "\047" literal "\047") {
+              found = 1
+              exit
+            }
+          }
+          source_arg = command_start && (word == "source" || word == ".")
+          command_start = command_start && word ~ /^(if|then|elif|else|and|or)$/
+        } else {
+          break
+        }
+        line = substr(line, RLENGTH + 1)
+      }
+    }
+    END { exit !found }
+  ' "$rc" 2>/dev/null
+}
+
+append_rc_line() {
+  local rc="$1" line="$2"
+  if { mkdir -p "${rc%/*}" && printf '\n%s\n' "$line" >> "$rc"; } 2>/dev/null; then
+    log_success "Updated $rc"
+  else
+    log_warn "Could not update $rc. Add this line by hand:"
+    printf '  %s\n' "$line" >&2
+  fi
+}
+
+configure_shells() {
+  local login_shell="$1"
+  local zsh_dir="${ZDOTDIR:-$HOME}" detected_zsh_dir
+  local bash_rc="$HOME/.bashrc" profile candidate
+  local fish_rc="$INSTALL_CFG_PATH/fish/config.fish"
+  # shellcheck disable=SC2016
+  local source_drrc='[ -z "${_DR_SHELL_LOADED:-}" ] && [ -f "$HOME/.drrc" ]; then . "$HOME/.drrc" || :; fi'
+  local fish_init='.local/share/dotrun/shell/fish/init.fish'
+
+  if command -v zsh >/dev/null 2>&1; then
+    detected_zsh_dir="$(zsh -c 'printf "%s\n" "${ZDOTDIR:-$HOME}"' 2>/dev/null | tail -n 1)" || detected_zsh_dir=""
+    zsh_dir="${detected_zsh_dir:-$zsh_dir}"
+  fi
+
+  local zsh_rc="$zsh_dir/.zshrc"
+  if [[ "$login_shell" == zsh || -f "$zsh_rc" ]]; then
+    rc_has_integration "$zsh_rc" .drrc || append_rc_line "$zsh_rc" "if $source_drrc"
+  fi
+  if [[ "$login_shell" == bash || -f "$bash_rc" || -f "$HOME/.bash_profile" || -f "$HOME/.bash_login" ]]; then
+    rc_has_integration "$bash_rc" .drrc || append_rc_line "$bash_rc" "if $source_drrc"
+    profile="$HOME/.bash_profile"
+    for candidate in "$HOME"/.bash_profile "$HOME"/.bash_login "$HOME"/.profile; do
+      if [[ -f "$candidate" ]]; then
+        profile="$candidate"
+        break
       fi
-      ;;
-    bash)
-      if [ -f "$INSTALL_HOME/.bashrc" ]; then
-        echo "$INSTALL_HOME/.bashrc"
-      elif [ -f "$INSTALL_HOME/.bash_profile" ]; then
-        echo "$INSTALL_HOME/.bash_profile"
-      else
-        echo "$INSTALL_HOME/.profile"
-      fi
-      ;;
-    *)
-      echo "$INSTALL_HOME/.profile"
-      ;;
-  esac
+    done
+    if ! rc_has_integration "$profile" .bashrc && ! rc_has_integration "$profile" .drrc; then
+      # shellcheck disable=SC2016
+      append_rc_line "$profile" 'if [ -n "${BASH_VERSION:-}" ] && [ "${-#*i}" != "$-" ] && '"$source_drrc"
+    fi
+  fi
+  if [[ "$login_shell" == fish || -f "$fish_rc" ]]; then
+    rc_has_integration "$fish_rc" "$fish_init" ||
+      append_rc_line "$fish_rc" "test -f ~/$fish_init; and source ~/$fish_init"
+  fi
 }
 
 # Copy tool files from source to destination (always overwrite)
@@ -170,7 +236,7 @@ copy_tool_files() {
     if [ -x "$src_file" ]; then
       chmod +x "$dst_file"
     fi
-  done < <(find "$src" -type f -print0)
+  done < <(find "$src" \( -type f -o -type l \) -print0)
 }
 
 # Copy user content files (never overwrite existing)
@@ -209,7 +275,12 @@ main() {
 
   # Detect environment
   os_type="$(detect_os)"
-  shell_type="$(detect_shell)"
+  shell_type="${SHELL:-}"
+  shell_type="${shell_type##*/}"
+  case "$shell_type" in
+    bash|zsh|fish) ;;
+    *) shell_type="$(detect_shell)" ;;
+  esac
 
   log_info "Detected OS: $os_type"
   log_info "Detected shell: $shell_type"
@@ -274,10 +345,18 @@ main() {
   mkdir -p "$shared_dir"
   mkdir -p "$config_dir"
 
-  # Install tool files from core/shared/dotrun/ to ~/.local/share/dotrun/
-  # Tool files are ALWAYS overwritten with the latest version
+  local fish_completion_src="$shared_dir/shell/fish/dr_completion.fish"
+  local fish_completion_dst="$INSTALL_CFG_PATH/fish/completions/dr.fish"
+  local refresh_fish_completion=false
+  if [[ -f "$fish_completion_dst" && ! -L "$fish_completion_dst" ]] &&
+    cmp -s "$fish_completion_dst" "$fish_completion_src"; then
+    refresh_fish_completion=true
+  fi
+
   local core_shared_path="$src_dir/core/shared/dotrun"
-  if [ -d "$core_shared_path" ]; then
+  if [[ -L "$shared_dir/dr" ]]; then
+    log_info "dev.sh manages tool files. Run ./dev.sh again to link newly added files."
+  elif [ -d "$core_shared_path" ]; then
     log_info "Installing core tool files..."
     copy_tool_files "$core_shared_path" "$shared_dir"
     log_success "Tool files installed"
@@ -293,6 +372,15 @@ main() {
     else
       log_error "Neither new nor legacy core path found"
       exit 1
+    fi
+  fi
+
+  if [[ -f "$fish_completion_dst" || -L "$fish_completion_dst" ]] &&
+    ! cmp -s "$fish_completion_dst" "$fish_completion_src"; then
+    if "$refresh_fish_completion" && cp "$fish_completion_src" "$fish_completion_dst"; then
+      log_success "Updated $fish_completion_dst"
+    else
+      log_warn "Fish completion at $fish_completion_dst differs from the shared copy"
     fi
   fi
 
@@ -400,7 +488,9 @@ main() {
   fi
 
   # Ensure source binary is executable
-  chmod +x "$dr_source"
+  if [[ ! -x "$dr_source" && ! -L "$dr_source" ]]; then
+    chmod +x "$dr_source"
+  fi
 
   # Remove old binary/symlink if exists
   if [ -e "$dr_target" ] || [ -L "$dr_target" ]; then
@@ -415,7 +505,6 @@ main() {
   # Check if bin directory is in PATH
   if ! is_in_path "$bin_dir"; then
     log_warn "$bin_dir is not in your PATH"
-    log_info "The installer will add it to your PATH via .drrc"
   fi
 
   # ------------------------------------------------------------------
@@ -423,8 +512,6 @@ main() {
   # ------------------------------------------------------------------
 
   local drrc_file="$HOME/.drrc"
-  local shell_config
-  shell_config="$(get_shell_config "$shell_type")"
 
   # Copy .drrc from core/home folder if it doesn't exist
   local drrc_source="$src_dir/core/home/.drrc"
@@ -437,54 +524,15 @@ main() {
       log_error "Source file not found: $drrc_source"
       exit 1
     fi
-  else
-    log_info "$drrc_file already exists"
+  elif ! rc_has_integration "$drrc_file" .dr_config_loader; then
+    # shellcheck disable=SC2016
+    append_rc_line "$drrc_file" '[ -f "$HOME/.local/share/dotrun/.dr_config_loader" ] && . "$HOME/.local/share/dotrun/.dr_config_loader"'
   fi
 
-  # Special handling for Fish completion - copy to fish completions directory
-  if [ "$shell_type" = "fish" ]; then
-    local fish_completion_src="$shared_dir/shell/fish/dr_completion.fish"
-    local fish_completion_dir="$INSTALL_CFG_PATH/fish/completions"
-    local fish_completion_dst="$fish_completion_dir/dr.fish"
-
-    if [ -f "$fish_completion_src" ]; then
-      mkdir -p "$fish_completion_dir"
-      cp "$fish_completion_src" "$fish_completion_dst"
-      log_success "Fish completion installed"
-    else
-      log_warn "Fish completion source not found at $fish_completion_src"
-    fi
-  fi
+  configure_shells "$shell_type"
 
   # ------------------------------------------------------------------
-  # 5. Shell-specific integration advice
-  # ------------------------------------------------------------------
-
-  local integration_cmd fish_instructions=""
-  local display_bin_dir
-  display_bin_dir="${bin_dir/#"$HOME"/\~}"
-  local display_drrc_file
-  display_drrc_file="${drrc_file/#"$HOME"/\~}"
-
-  case "$shell_type" in
-    fish)
-      # Fish needs special handling since it doesn't source bash files
-      fish_instructions="true"
-      integration_cmd="# Fish shell integration (see special instructions below)"
-      ;;
-    *)
-      integration_cmd="echo 'source $display_drrc_file' >> $shell_config"
-      ;;
-  esac
-
-  # Check if already integrated
-  local already_integrated=false
-  if [ -f "$shell_config" ] && grep -q "\.drrc" "$shell_config" 2>/dev/null; then
-    already_integrated=true
-  fi
-
-  # ------------------------------------------------------------------
-  # 6. Final status and instructions
+  # 5. Final status and instructions
   # ------------------------------------------------------------------
 
   echo
@@ -497,42 +545,11 @@ main() {
   printf "  💻 Operating system: %s\n" "$os_type"
   echo
 
-  if [ "$already_integrated" = "true" ]; then
-    log_info "Shell integration already configured"
-  elif [ "$fish_instructions" = "true" ]; then
-    log_info "For Fish shell, add these lines to your $shell_config:"
-    echo
-    printf "  \033[1;36m# Add dr to PATH\033[0m\n"
-    printf "  \033[1;36mset -gx PATH \"%s\" \$PATH\033[0m\n" "${display_bin_dir}"
-    echo
-    printf "  \033[1;36m# Fish completion is automatically loaded from ~/.config/fish/completions/dr.fish\033[0m\n"
-    printf "  \033[1;36m# (already installed during setup)\033[0m\n"
-    echo
+  log_info "Open a new terminal, or run this in the current shell:"
+  if [[ "$shell_type" == fish ]]; then
+    printf '  source ~/.local/share/dotrun/shell/fish/init.fish\n'
   else
-    log_info "To complete setup, add this to your shell config:"
-    echo
-    printf "  \033[1;36m%s\033[0m\n" "$integration_cmd"
-    echo
-    printf "  Or manually add: \033[1;36msource %s\033[0m\n" "${display_drrc_file}"
-  fi
-
-  echo
-  if [ "$fish_instructions" = "true" ]; then
-    log_info "To start using dr immediately in Fish:"
-    printf "  \033[1;36mset -gx PATH \"%s\" \$PATH\033[0m\n" "${display_bin_dir}"
-    printf "  \033[1;36mdr --help\033[0m\n"
-  else
-    log_info "To start using dr immediately:"
-    printf "  \033[1;36msource %s\033[0m\n" "${display_drrc_file}"
-    printf "  \033[1;36mdr --help\033[0m\n"
-  fi
-  echo
-
-  # Test if dr is accessible
-  if command -v dr >/dev/null 2>&1; then
-    log_success "dr is ready to use!"
-  else
-    log_warn "dr not found in PATH. You may need to restart your shell or source $drrc_file"
+    printf '  source ~/.drrc\n'
   fi
   echo
 

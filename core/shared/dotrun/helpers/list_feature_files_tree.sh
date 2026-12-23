@@ -53,7 +53,7 @@ list_feature_files_tree() {
   local feature_color
   feature_color="$(get_feature_color "$feature")"
 
-  local start_dir="${base_dir}/${scope%/}" # strip trailing /
+  local start_dir="${base_dir}/${scope%"${scope##*[!/]}"}"
 
   [[ ! -d "$start_dir" ]] && {
     echo "Error: No such folder: $scope" >&2
@@ -67,39 +67,97 @@ list_feature_files_tree() {
     fi
   fi
 
-  # Build tree structure: collect all directories and files
-  declare -A tree_dirs=()
-  declare -A tree_files=()
+  local -A paths_by_name=() seen_dirs=() tree_dirs=() tree_files=() docs=()
+  local -a doc_paths=()
+  local file rel_path file_name="" dir_path parent name entry path doc_line
 
   while IFS= read -r -d '' file; do
-    local rel_path="${file#"$base_dir"/}"
-    local file_name
-    file_name="$(basename "$rel_path" "$file_ext")"
-    local dir_path
-    dir_path="$(dirname "$rel_path")"
-
-    # Mark this directory as having content
-    tree_dirs["$dir_path"]=1
-
-    # Add file to this directory's file list
-    if [[ -z "${tree_files[$dir_path]+x}" ]]; then
-      tree_files["$dir_path"]="$file_name"
-    else
-      tree_files["$dir_path"]="${tree_files[$dir_path]}|$file_name"
+    rel_path="${file#"$base_dir"/}"
+    rel_path="${rel_path#"${rel_path%%[!/]*}"}"
+    file_name="${rel_path##*/}"
+    paths_by_name["${file_name%"$file_ext"}"]+="$rel_path"$'\n'
+    if ((show_docs)) && [[ -r "$file" ]]; then
+      doc_paths+=("$base_dir/$rel_path")
     fi
 
-    # Mark all parent directories
-    local parent="$dir_path"
-    while [[ "$parent" != "." ]]; do
-      parent="$(dirname "$parent")"
-      tree_dirs["$parent"]=1
+    parent="."
+    if [[ "$rel_path" == */* ]]; then
+      parent="${rel_path%/*}"
+      parent="${parent%"${parent##*[!/]}"}"
+    fi
+    while [[ "$parent" != "." && -z "${seen_dirs[$parent]:-}" ]]; do
+      seen_dirs["$parent"]=1
+      paths_by_name["${parent##*/}"]+="$parent/"$'\n'
+      if [[ "$parent" == */* ]]; then
+        parent="${parent%/*}"
+        parent="${parent%"${parent##*[!/]}"}"
+      else
+        parent="."
+      fi
     done
   done < <(find "$start_dir" -name '.*' -prune -o -type f -name "*${file_ext}" -print0)
 
-  # Check if no files found
-  if [[ ${#tree_files[@]} -eq 0 ]]; then
+  if [[ -z "$file_name" ]]; then
     echo "No ${feature} files found${scope:+ in $scope}"
     return 0
+  fi
+
+  # Sort leaf names alone so parent paths and extensions cannot affect collation.
+  while IFS= read -r name; do
+    while IFS= read -r entry; do
+      path="${entry%/}"
+      dir_path="."
+      if [[ "$path" == */* ]]; then
+        dir_path="${path%/*}"
+        dir_path="${dir_path%"${dir_path##*[!/]}"}"
+      fi
+      if [[ "$entry" == */ ]]; then
+        tree_dirs["$dir_path"]+="$name"$'\n'
+      else
+        tree_files["$dir_path"]+="$name"$'\n'
+      fi
+    done <<< "${paths_by_name[$name]%$'\n'}"
+  done < <(printf '%s\n' "${!paths_by_name[@]}" | sort)
+
+  if ((show_docs)) && [[ -n "${doc_paths[0]:-}" ]]; then
+    # A blank separator ends each file; the leading space preserves blank doc lines.
+    while IFS= read -r path; do
+      while IFS= read -r doc_line && [[ -n "$doc_line" ]]; do
+        docs["$path"]+="${doc_line# }"$'\n'
+      done
+    done < <(
+      printf '%s\n' "${doc_paths[@]}" | awk -v feature="$feature" '
+        BEGIN {
+          header = (feature == "aliases" ? "DotRun Aliases File" : "DotRun Config File")
+        }
+        {
+          path = $0
+          print path
+          markers = number = 0
+          while ((getline line < path) > 0) {
+            if (feature == "scripts") {
+              if (line ~ /^### DOC/) {
+                if (++markers == 2) break
+              } else if (markers == 1) {
+                print " " line
+              }
+            } else {
+              if (++number == 1 && line ~ /^#!/) continue
+              if (line ~ /^#/ && line !~ /^# *$/ && line !~ header) {
+                sub(/^# */, "", line)
+                if (line != "") {
+                  print " " line
+                  break
+                }
+              }
+              if (line ~ /^[^#]/ && split(line, f) > 0) break
+            }
+          }
+          close(path)
+          print ""
+        }
+      '
+    )
   fi
 
   # Recursively print directory tree
@@ -111,30 +169,15 @@ list_feature_files_tree() {
     # Get color for tree symbols based on depth
     local tree_color="${TREE_COLORS[$((depth % ${#TREE_COLORS[@]}))]}"
 
-    # Get all immediate subdirectories
-    local -a subdirs=()
-    for dir in "${!tree_dirs[@]}"; do
-      local parent
-      parent="$(dirname "$dir")"
-      if [[ "$parent" == "$current_dir" && "$dir" != "$current_dir" ]]; then
-        subdirs+=("$(basename "$dir")")
-      fi
-    done
+    local -a subdirs files
+    local dir_names="${tree_dirs[$current_dir]:-}"
+    local file_names="${tree_files[$current_dir]:-}"
+    mapfile -t subdirs <<< "${dir_names%$'\n'}"
+    mapfile -t files <<< "${file_names%$'\n'}"
 
-    # Sort subdirectories alphabetically
-    mapfile -t subdirs < <(printf '%s\n' "${subdirs[@]}" | sort)
-
-
-    # Get files in this directory (sorted alphabetically)
-    local -a files=()
-    if [[ -n "${tree_files[$current_dir]+x}" ]]; then
-      IFS='|' read -ra files <<<"${tree_files[$current_dir]}"
-      mapfile -t files < <(printf '%s\n' "${files[@]}" | sort)
-
-    fi
-
-    # Calculate total items (subdirs + files)
-    local total_items=$((${#subdirs[@]} + ${#files[@]}))
+    # The original empty directory list contributed one slot to the connector count.
+    local total_items=${#subdirs[@]}
+    [[ -z "$file_names" ]] || total_items=$((total_items + ${#files[@]}))
     local item_index=0
 
     # Print subdirectories first
@@ -162,6 +205,7 @@ list_feature_files_tree() {
     done
 
     # Then print files in this directory
+    local file_name doc_line
     for file_name in "${files[@]}"; do
       [[ -z "$file_name" ]] && continue
       item_index=$((item_index + 1))
@@ -191,54 +235,17 @@ list_feature_files_tree() {
         fi
 
         # Extract documentation based on feature type
-        _extract_doc "$feature" "$file_path" "$doc_prefix"
+        local file_docs="${docs[$file_path]:-}"
+        if [[ -n "$file_docs" ]]; then
+          while IFS= read -r doc_line; do
+            printf '%b%s%b\n' "${doc_prefix}${COLOR_DOC}" "$doc_line" "$COLOR_RESET"
+          done <<< "${file_docs%$'\n'}"
+        fi
       fi
     done
   }
 
   _print_feature_tree "." "" 0
-}
-
-# =============================================================================
-# DOCUMENTATION EXTRACTION
-# =============================================================================
-# Different features have different documentation formats:
-# - scripts: Uses ### DOC markers
-# - aliases/configs: Uses first meaningful comment line
-
-_extract_doc() {
-  local feature="$1"
-  local file_path="$2"
-  local doc_prefix="$3"
-
-  case "$feature" in
-    scripts)
-      # Extract content between first and second ### DOC markers
-      awk '
-        /^### DOC/ { count++; if (count == 2) exit; next }
-        count == 1 { print "'"${doc_prefix}${COLOR_DOC}"'" $0 "'"${COLOR_RESET}"'" }
-      ' "$file_path"
-      ;;
-    aliases|configs)
-      # Extract first meaningful comment line (skip shebang and generic headers)
-      local skip_pattern="DotRun"
-      [[ "$feature" == "aliases" ]] && skip_pattern="DotRun Aliases File"
-      [[ "$feature" == "configs" ]] && skip_pattern="DotRun Config File"
-
-      awk '
-        NR == 1 && /^#!/ { next }
-        /^#/ && !/^# *$/ && !/'"${skip_pattern}"'/ {
-          line = $0
-          sub(/^# */, "", line)
-          if (line != "") {
-            print "'"${doc_prefix}${COLOR_DOC}"'" line "'"${COLOR_RESET}"'"
-            exit
-          }
-        }
-        /^[^#]/ && NF > 0 { exit }
-      ' "$file_path"
-      ;;
-  esac
 }
 
 # =============================================================================

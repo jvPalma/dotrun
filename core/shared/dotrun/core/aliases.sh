@@ -125,7 +125,7 @@ aliases_remove() {
       dir_path="$(dirname "$dir_path")"
     done
 
-    echo "Run 'dr reload' or restart your shell to apply changes"
+    echo "Open a new shell to remove the aliases from your environment"
   else
     echo "Cancelled"
   fi
