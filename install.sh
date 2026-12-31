@@ -359,6 +359,8 @@ main() {
   elif [ -d "$core_shared_path" ]; then
     log_info "Installing core tool files..."
     copy_tool_files "$core_shared_path" "$shared_dir"
+    # zsh's compinit rejects completion dirs (and their parent) that a group can write to
+    chmod go-w "$shared_dir/shell/zsh" "$shared_dir/shell/zsh/completions"
     log_success "Tool files installed"
   else
     log_warn "Core shared path not found: $core_shared_path"
